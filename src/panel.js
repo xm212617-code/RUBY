@@ -5,6 +5,7 @@ import * as jailbreak from './jailbreak.js';
 import * as engine from './engine.js';
 import * as ai from './ai.js';
 import * as worldbook from './worldbook.js';
+import * as archive from './archive.js';
 import * as cardwriter from './cardwriter.js';
 import { agentController } from './agent-controller.js';
 import { renderAgentControls } from './agent-panel.js';
@@ -221,6 +222,7 @@ function refreshAll({ refreshScripts = false } = {}) {
     ui.tags = [...(data.customContentTags || [])];
     renderTagsList();
     renderSummaryProviders(data);
+    void archive.ensureArchiveTab();
     renderFormatMarks(data);
     const unlimitedEl = $('ra_unlimited_chars');
     if (unlimitedEl) unlimitedEl.checked = data.unlimitedInputChars === true;
@@ -300,6 +302,7 @@ function buildShellHtml() {
                     <div class="sub-tab" data-sub="jailbreak">🧩 自定义破限</div>
                     <div class="sub-tab" data-sub="tags">🏷️ 正文标签</div>
                     <div class="sub-tab" data-sub="summary">📋 总结接口</div>
+                    <div class="sub-tab" data-sub="archive">📖 分析档案</div>
                 </div>
 
                 <div class="sub-content active" data-subcontent="main" style="padding:16px;">
@@ -564,6 +567,22 @@ function buildShellHtml() {
                                 ④ "总结+新正文"整体默认20万字符上限（本页"■ 总结接口"标题旁可勾选"♾️ 无字符上限"关闭）；参考条目与分析输出引用不受影响<br>
                                 ⑤ 总结工具未安装或本聊天无总结数据 → 自动回退纯原文模式（控制台提示）
                             </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="sub-content" data-subcontent="archive" style="padding:16px;display:none;">
+                    <div class="form-section">
+                        <div class="form-header red" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                            <span>■ 分析档案</span>
+                            <button id="ra_archive_open_manager" class="btn outline small" title="打开统一世界书总览、旧书清理、保护设置与备份恢复">🗂️ 统一书管理</button>
+                        </div>
+                        <div class="form-body">
+                            <div class="tip" style="margin-top:0;margin-bottom:12px;">
+                                读取当前聊天的世界书，按<strong>在场 / 历史 / 固定</strong>分组展示 RUBY 分析记录；选中条目后可点「分析」执行对应的分析任务。<br>
+                                「书库」或右上角按钮打开统一世界书管理中心（整合总览 / 旧书清理 / 保护设置 / 备份恢复）。
+                            </div>
+                            <div id="ra_archive_view"></div>
                         </div>
                     </div>
                 </div>
@@ -972,6 +991,10 @@ function wireTabs(root) {
             applySub(panelEl, panelEl.querySelector('.sub-tab.active')?.dataset.sub || panelEl.querySelector('.sub-tab')?.dataset.sub);
             if (tab.dataset.mode === 'creator') requestAnimationFrame(() => renderCycleInfo());
             if (tab.dataset.mode === 'scripts') renderScriptPanel(root);
+            if (tab.dataset.mode === 'player') {
+                const activeSub = root.querySelector('.panel-content[data-panel="player"] .sub-tab.active')?.dataset.sub;
+                if (activeSub === 'archive') void archive.refreshArchiveTab();
+            }
             saveUIState();
         });
     });
@@ -983,6 +1006,7 @@ function wireTabs(root) {
             if (panelEl.dataset.panel === 'player') ui.playerSub = tab.dataset.sub;
             else ui.creatorSub = tab.dataset.sub;
             if (tab.dataset.sub === 'tasks') requestAnimationFrame(() => renderCycleInfo());
+            if (tab.dataset.sub === 'archive') void archive.refreshArchiveTab();
             saveUIState();
         });
     });
@@ -1052,6 +1076,14 @@ function renderScriptPanel(root = $(PANEL_ID)) {
 function wireGlobalInteractions() {
     if (interactionsBound) return;
     interactionsBound = true;
+
+    window.addEventListener('ruby:open-archive-tab', () => {
+        openPanel();
+        const root = $(PANEL_ID);
+        if (!root) return;
+        root.querySelector('.mode-tab[data-mode="player"]')?.click();
+        root.querySelector('.panel-content[data-panel="player"] .sub-tab[data-sub="archive"]')?.click();
+    });
 
     window.addEventListener('ruby:api-profiles-changed', () => {
         if ($(PANEL_ID)) renderApiProfiles();
@@ -1744,6 +1776,7 @@ function updateDirectorApiHighlight() {
 }
 
 function wirePlayerSections() {
+    on($('ra_archive_open_manager'), 'click', () => archive.openManagerModal());
     on($('ra_api_profile_save'), 'click', saveCurrentApiProfile);
     on($('ra_api_profiles'), 'click', (event) => {
         const button = event.target.closest?.('[data-api-profile-action]');
