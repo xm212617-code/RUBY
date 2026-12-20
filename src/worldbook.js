@@ -132,26 +132,43 @@ async function readEntriesFromBook(book, key, { all = false } = {}) {
  * 防止读到上一本书的内容——v3.0.18 与 getChatBookName 的聊天唯一命名对齐）。
  */
 export async function readChatBookEntries(key, { all = false } = {}) {
-    const c = ctx();
-    const wanted = String(key || '').trim();
+    const book = await getReadableChatBookName();
+    if (!book) return [];
+    return readEntriesFromBook(book, String(key || '').trim(), { all });
+}
 
+/**
+ * 读取当前聊天可读的聊天世界书名（纯读，绝不创建/重绑）：
+ * 已绑定的书优先；未绑定时按本聊天 ID 探测 RUBY 输出书（与 getChatBookName 的命名对齐）。
+ * 供归档查看器、统一书管理面板与 /ruby read 共用，避免各自维护一份探测逻辑。
+ */
+export async function getReadableChatBookName() {
+    const c = ctx();
     let book = '';
     try { book = String(await st('/getchatbook create=false')).trim(); } catch { /* 无聊天书 */ }
-    if (!book) {
-        let charName = c?.name2 || c?.characters?.[c?.characterId]?.name || '';
-        if (!charName) {
-            try { charName = String(await st('/getcharbook')).trim(); } catch { /* ignore */ }
-        }
-        const sanitize = (s) => String(s || '').replace(/[\\/:*?"<>|]/g, '').trim();
-        const chatId = sanitize(String(c?.chatId ?? c?.chat?.chatId ?? '')).slice(-40);
-        const base = sanitize(`ruby-${sanitize(charName).slice(0, 40) || '聊天'}·剧情分析${chatId ? `·${chatId}` : ''}`);
-        if (base) {
-            const probe = await loadBookData(base);
-            if (probe?.entries && Object.keys(probe.entries).length > 0) book = base;
-        }
+    if (book) return book;
+    const bound = String(c?.chatMetadata?.world_info || '').trim();
+    if (bound) return bound;
+    let charName = c?.name2 || c?.characters?.[c?.characterId]?.name || '';
+    if (!charName) {
+        try { charName = String(await st('/getcharbook')).trim(); } catch { /* ignore */ }
     }
-    if (!book) return [];
-    return readEntriesFromBook(book, wanted, { all });
+    const sanitize = (s) => String(s || '').replace(/[\\/:*?"<>|]/g, '').trim();
+    const chatId = sanitize(String(c?.chatId ?? c?.chat?.chatId ?? '')).slice(-40);
+    const base = sanitize(`ruby-${sanitize(charName).slice(0, 40) || '聊天'}·剧情分析${chatId ? `·${chatId}` : ''}`);
+    if (base) {
+        const probe = await loadBookData(base);
+        if (probe?.entries && Object.keys(probe.entries).length > 0) return base;
+    }
+    return '';
+}
+
+/** 读取一本书的原始条目对象（含无关键词条目）；书不存在/无条目返回 null。纯读。 */
+export async function readAllBookEntries(bookName) {
+    if (!bookName) return null;
+    const data = await loadBookData(bookName);
+    if (!data?.entries || typeof data.entries !== 'object') return null;
+    return data.entries;
 }
 
 /** 只读接口：检索角色（主）世界书条目——设定/参考条目所在的书。 */
