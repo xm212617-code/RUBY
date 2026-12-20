@@ -480,6 +480,11 @@ export async function activateCurrentChat(reason = 'chat_changed') {
     const targetKey = getChatInfo(c0).chatKey;
 
     if (!cfg.enabled) {
+        // 关闭热切换时，若当前聊天仍绑在统一书上，先还原成独立书：
+        // 否则多个聊天会继续共用同一本物理书、且不再切换——这是关闭后的数据串档风险。
+        if (c0?.chatMetadata && String(c0.chatMetadata.world_info || '').trim() === cfg.bookName) {
+            await detachCurrentSaveToStandaloneBook();
+        }
         setStatus({ state: 'disabled', message: '单书热切换已关闭（使用每聊天独立书）', chatKey: targetKey });
         return;
     }
@@ -740,7 +745,8 @@ export async function detachCurrentSaveToStandaloneBook() {
             }
             const safeChar = info.charName.replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 24) || '存档';
             const shortId = info.chatId.replace(/[\\/:*?"<>|]/g, '').trim().slice(-16) || String(Date.now()).slice(-6);
-            const standaloneName = `ruby-还原-${safeChar}·${shortId}`;
+            // 沿用插件「ruby-…·剧情分析」命名族，旧书清理能识别；加「还原」后缀避免覆盖原书
+            const standaloneName = `ruby-${safeChar}·剧情分析·${shortId}·还原`;
 
             await ensureWorldBookExists(standaloneName);
             await writeWorldBookEntries(standaloneName, entries);
@@ -824,7 +830,8 @@ export async function importBackupJson(file) {
         const snap = parsed.currentChatSnapshot;
         const c = ctx();
         const info = getChatInfo(c);
-        if (snap && snap.entries && typeof snap.entries === 'object' && c && info.chatKey && c.chatMetadata) {
+        // 只有统一书模式开启时才把快照写回并绑定统一书；否则会把普通存档误绑到统一物理书上
+        if (snap && snap.entries && typeof snap.entries === 'object' && c && info.chatKey && c.chatMetadata && cfg.enabled) {
             const cnt = countEntries(snap.entries);
             const ok = window.confirm(
                 `备份里包含「${snap.charName || '存档'}」的 ${cnt} 条分析条目。\n是否将这些条目恢复到当前打开的存档（${info.charName}）中？`

@@ -67,7 +67,10 @@ function toast(msg, type = 'info') {
 export function makeShortLabel(name) {
     return String(name || '')
         .replace(/^[【\[]|[】\]]$/g, '')
-        .replace(/(内心状态分析|内心分析|关系分析|关系分享|行动分析|家庭关系分析|分析)$/, '')
+        // 比原脚本多剥离「内心/行动/关系/状态/生理…」等常见任务后缀：
+        // 独立插件的任务名通常是「沛霖内心」「沛霖生理」这类，剥离后才能在最新正文里
+        // 用角色名命中「在场」分组（原脚本的条目关键词里通常已带角色名，不依赖这一步）。
+        .replace(/(内心状态分析|内心分析|关系分析|关系分享|行动分析|家庭关系分析|分析|内心|行动|关系|状态|生理|态度|情绪|心理|行为|反应)$/, '')
         .trim() || String(name || '');
 }
 
@@ -678,6 +681,24 @@ function managerOpen() {
     return Boolean(document.getElementById(MANAGER_MODAL_ID));
 }
 
+/** 当前聊天是否正由统一书托管：只有此时「还原/同步/清空槽位」才有意义且不会误绑 */
+function isUnifiedSlotChat() {
+    const cfg = unified.getCfg();
+    return cfg.enabled && String(ctx()?.chatMetadata?.world_info || '').trim() === cfg.bookName;
+}
+
+function refreshManagerToolAvailability(modal) {
+    if (!modal) return;
+    const usable = isUnifiedSlotChat();
+    for (const key of ['detach-standalone', 'sync-now', 'clear-slot']) {
+        const btn = modal.querySelector(`[data-rub="${key}"]`);
+        if (!btn) continue;
+        btn.disabled = !usable;
+        btn.title = usable ? '' : '仅对已绑定统一世界书的存档可用（请先启用单书热切换并打开对应存档）';
+        btn.style.opacity = usable ? '' : '0.45';
+    }
+}
+
 function scheduleManagerRefresh() {
     if (!managerOpen() || managerTab !== 'overview') return;
     if (managerRefreshTimer) clearTimeout(managerRefreshTimer);
@@ -766,6 +787,7 @@ export function openManagerModal() {
                 <label for="rub-enabled">启用单书热切换（多卡多档独立隔离）</label>
                 <input id="rub-enabled" type="checkbox" ${cfg.enabled ? 'checked' : ''} />
               </div>
+              <div class="rub-muted">关闭后，当前仍绑定统一书的存档会自动还原为一本独立聊天世界书；之后打开的其他存档也会在载入时逐个还原，不会继续共用同一本物理书。</div>
               <div class="rub-row">
                 <label for="rub-migrate">打开旧存档时自动迁移旧 RUBY 聊天书</label>
                 <input id="rub-migrate" type="checkbox" ${cfg.autoMigrateOldRuby ? 'checked' : ''} />
@@ -846,6 +868,7 @@ export function openManagerModal() {
         toast('设置已保存并同步到服务端', 'success');
         await unified.activateCurrentChat('manual_save');
         refreshQuickBar();
+        refreshManagerToolAvailability(overlay);
         state.dirty = true;
         if (managerTab === 'overview') void renderOverviewTab(overlay);
     });
@@ -865,23 +888,39 @@ export function openManagerModal() {
         if (f) await unified.importBackupJson(f);
         state.dirty = true;
         refreshQuickBar();
+        refreshManagerToolAvailability(overlay);
         if (managerTab === 'overview') void renderOverviewTab(overlay);
     });
 
     overlay.querySelector('[data-rub="detach-standalone"]')?.addEventListener('click', async () => {
+        if (!isUnifiedSlotChat()) {
+            toast('当前存档未绑定统一世界书，无需还原独立书', 'warning');
+            return;
+        }
         if (!window.confirm('确定将当前存档的 RUBY 分析还原为一本独立聊天世界书吗？（还原后本存档将脱离单书托管，不再受开关影响）')) return;
         await unified.detachCurrentSaveToStandaloneBook();
+        refreshManagerToolAvailability(overlay);
         state.dirty = true;
     });
 
     overlay.querySelector('[data-rub="sync-now"]')?.addEventListener('click', async () => {
+        if (!isUnifiedSlotChat()) {
+            toast('当前存档未绑定统一世界书，无法同步槽位', 'warning');
+            return;
+        }
         await unified.syncCurrentSlotFromBook(true);
+        refreshManagerToolAvailability(overlay);
         state.dirty = true;
     });
 
     overlay.querySelector('[data-rub="clear-slot"]')?.addEventListener('click', async () => {
+        if (!isUnifiedSlotChat()) {
+            toast('当前存档未绑定统一世界书，无法清空槽位', 'warning');
+            return;
+        }
         if (!window.confirm('确定清空当前聊天存档的 RUBY 槽位吗？（仅影响当前存档，其他存档不受影响）')) return;
         await unified.clearCurrentSlot();
+        refreshManagerToolAvailability(overlay);
         state.dirty = true;
         if (managerTab === 'overview') void renderOverviewTab(overlay);
     });
@@ -961,6 +1000,7 @@ export function openManagerModal() {
         scanBtn.click();
     });
 
+    refreshManagerToolAvailability(overlay);
     document.body.appendChild(overlay);
     syncOverlayViewport(overlay);
     if (managerTab === 'overview') void renderOverviewTab(overlay);
