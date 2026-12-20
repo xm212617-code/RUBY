@@ -9,6 +9,8 @@ import * as config from './src/config.js';
 import * as worldbook from './src/worldbook.js';
 import { initScriptRuntime } from './src/scripts/sex-combat-runtime.js';
 import './src/scripts/sex-combat.js';
+import { initUnifiedBook } from './src/unified-book.js';
+import { initArchive } from './src/archive.js';
 import { agentController } from './src/agent-controller.js';
 import { installAgentChat } from './src/agent-chat.js';
 
@@ -431,6 +433,8 @@ function bootstrap() {
     initEngine();
     initScriptRuntime();
     initCardWriter();
+    initUnifiedBook();
+    initArchive();
     window.addEventListener('ruby:agent-mode-changed', () => reinit());
     ensureOrb();
     ensureQrBar();
