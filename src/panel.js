@@ -37,6 +37,8 @@ const ui = {
     scannedKeys: [],
     scanMode: false,
     refAddedCollapsed: true,
+    refFilter: '',
+    taskPromptFilters: {},
     expandedTasks: new Set(),
     collapsedJb: new Set(),
     importedTemplateName: '',
@@ -2561,6 +2563,9 @@ function renderRefPool() {
         </label>`;
 
     container.innerHTML = `
+        <div style="margin-bottom:8px;">
+            <input type="text" class="ref-scan-filter" placeholder="🔍 输入关键词过滤条目..." value="${h(ui.refFilter || '')}" style="width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #999;border-radius:4px;font-size:13px;">
+        </div>
         <div class="ref-group ${ui.refAddedCollapsed ? 'collapsed' : ''}">
             <div class="ref-group-header" data-ref-group="added">
                 <span class="fold-arrow">▼</span>
@@ -2585,6 +2590,30 @@ function renderRefPool() {
                     : '<div class="ref-group-empty">扫描到的条目都已加入参考池</div>'}
             </div>
         </div>`;
+
+    const scanFilter = container.querySelector('.ref-scan-filter');
+    if (scanFilter) {
+        on(scanFilter, 'input', () => {
+            ui.refFilter = scanFilter.value;
+            applyRefFilter(container, scanFilter.value);
+        });
+        applyRefFilter(container, ui.refFilter);
+    }
+}
+
+function applyRefFilter(container, text) {
+    const kw = String(text || '').trim().toLowerCase();
+    container.querySelectorAll('.ref-item').forEach((label) => {
+        label.style.display = kw ? (label.textContent.toLowerCase().includes(kw) ? '' : 'none') : '';
+    });
+}
+
+function applyPromptFilter(select, text) {
+    const kw = String(text || '').trim().toLowerCase();
+    select.querySelectorAll('option').forEach((opt) => {
+        if (opt.value === '' || opt.selected) { opt.hidden = false; return; }
+        opt.hidden = kw ? !opt.textContent.toLowerCase().includes(kw) : false;
+    });
 }
 
 function wireRefPoolControls() {
@@ -2765,6 +2794,7 @@ function renderTaskSlots() {
                 <div class="form-row">
                     <span class="form-label">提示词条目</span>
                     <span class="form-value" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                        <input type="text" class="task-prompt-filter w250" data-id="${task.id}" value="${h(ui.taskPromptFilters[task.id] || '')}" placeholder="🔍 输入过滤条目...">
                         <select class="task-prompt-select w250" data-id="${task.id}">${promptOptionsHtml}</select>
                         <button type="button" class="btn outline small task-scan-prompt" data-id="${task.id}">🔍 扫描关键词</button>
                     </span>
@@ -2991,6 +3021,17 @@ function renderTaskSlots() {
             if (!task) return;
             task.keywordScanKeywords = [...container.querySelectorAll(`.task-keyword-scan-input[data-id="${id}"]`)].map((el) => el.value);
         });
+    });
+
+    container.querySelectorAll('.task-prompt-filter').forEach((input) => {
+        const id = parseInt(input.dataset.id, 10);
+        on(input, 'input', () => {
+            ui.taskPromptFilters[id] = input.value;
+            const select = container.querySelector(`.task-prompt-select[data-id="${id}"]`);
+            if (select) applyPromptFilter(select, input.value);
+        });
+        const select = container.querySelector(`.task-prompt-select[data-id="${id}"]`);
+        if (select) applyPromptFilter(select, ui.taskPromptFilters[id] || '');
     });
 
     updateRefCheckboxes();
